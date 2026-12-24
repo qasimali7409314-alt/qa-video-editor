@@ -23,14 +23,20 @@ jobs:
       - name: Build debug APK with Capacitor + native TTS
         run: |
           set -e
-          ZIP=$(ls *.zip | sort -r | head -n 1)
-          echo "Using $ZIP"
-          mkdir -p app-src
-          unzip -q -o "$ZIP" -d app-src
-          SRC=$(dirname "$(find app-src -name package.json -not -path '*/node_modules/*' | head -n 1)")
+          if [ -f package.json ]; then
+            SRC=.
+            echo "Using source in repo root (AI Studio GitHub sync)"
+          else
+            ZIP=$(ls *.zip | sort -r | head -n 1)
+            echo "Using $ZIP"
+            mkdir -p app-src
+            unzip -q -o "$ZIP" -d app-src
+            SRC=$(dirname "$(find app-src -name package.json -not -path '*/node_modules/*' | head -n 1)")
+          fi
           echo "Source dir: $SRC"
           ls -la "$SRC"
           cd "$SRC"
+          grep -q text-to-speech package.json && echo "TTS dep in package.json" || echo "WARN TTS dep missing, installing"
           npm install --legacy-peer-deps --no-audit --no-fund
           npm install @capacitor/core@^9 @capacitor/android@^9 @capacitor-community/text-to-speech@^9 --legacy-peer-deps --no-audit --no-fund
           npm install -D @capacitor/cli@^9 --legacy-peer-deps --no-audit --no-fund
