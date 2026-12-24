@@ -20,10 +20,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Build debug APK with Capacitor
+      - name: Build debug APK with Capacitor + native TTS
         run: |
           set -e
-          ZIP=$(ls *.zip | head -n 1)
+          ZIP=$(ls *.zip | sort -r | head -n 1)
           echo "Using $ZIP"
           mkdir -p app-src
           unzip -q -o "$ZIP" -d app-src
@@ -32,17 +32,23 @@ jobs:
           ls -la "$SRC"
           cd "$SRC"
           npm install --legacy-peer-deps --no-audit --no-fund
-          npm install @capacitor/core @capacitor/android --legacy-peer-deps --no-audit --no-fund
-          npm install -D @capacitor/cli --legacy-peer-deps --no-audit --no-fund
+          npm install @capacitor/core@^9 @capacitor/android@^9 @capacitor-community/text-to-speech@^9 --legacy-peer-deps --no-audit --no-fund
+          npm install -D @capacitor/cli@^9 --legacy-peer-deps --no-audit --no-fund
           npm run build
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+          echo "--- capacitor.plugins.json ---"
+          cat android/app/src/main/assets/capacitor.plugins.json || true
+          grep -qi "text-to-speech" android/app/src/main/assets/capacitor.plugins.json || { echo "ERROR: native TTS plugin NOT registered"; exit 1; }
+          echo "Native TTS plugin registered OK"
           python3 - <<'PY'
           import pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
-          perms = ['android.permission.RECORD_AUDIO','android.permission.MODIFY_AUDIO_SETTINGS','android.permission.READ_MEDIA_VIDEO','android.permission.READ_MEDIA_IMAGES','android.permission.CAMERA']
+          perms = ['android.permission.RECORD_AUDIO','android.permission.MODIFY_AUDIO_SETTINGS','android.permission.INTERNET','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.READ_MEDIA_VIDEO','android.permission.READ_MEDIA_AUDIO','android.permission.READ_MEDIA_IMAGES']
           add = ''.join(f'<uses-permission android:name="{x}" />\n    ' for x in perms if x not in s)
+          if 'android.intent.action.TTS_SERVICE' not in s:
+              add += '<queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n    '
           if add:
               s = s.replace('</manifest>', add + '</manifest>')
               p.write_text(s)
@@ -55,12 +61,14 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/QA-Video-Editor.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: QA-Video-Editor-APK
+          name: QA-Video-Editor-APK-v2-tts
           path: QA-Video-Editor.apk
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v1
-          name: QA Video Editor APK v1
-          body: Free debug APK built with GitHub Actions and Capacitor. Download QA-Video-Editor.apk below and install on Android (allow install unknown apps if prompted).
+          tag_name: apk-v2-tts
+          name: QA Video Editor APK v2 (native TTS voices fix)
+          body: |
+            QA Video Editor Android APK v2 - native TTS voices fix.
+            Android WebView cannot see installed phone voices via speechSynthesis, so this build includes the native Capacitor TextToSpeech plugin: installed Urdu/Hindi/English/Arabic voices should now list in Voices with working preview. Tag voices Male/Female and set Primary Male / Primary Female in the app. Free debug APK, no payment.
           files: QA-Video-Editor.apk
