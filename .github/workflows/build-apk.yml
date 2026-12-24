@@ -1,0 +1,66 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build debug APK with Capacitor
+        run: |
+          set -e
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Using $ZIP"
+          mkdir -p app-src
+          unzip -q -o "$ZIP" -d app-src
+          SRC=$(dirname "$(find app-src -name package.json -not -path '*/node_modules/*' | head -n 1)")
+          echo "Source dir: $SRC"
+          ls -la "$SRC"
+          cd "$SRC"
+          npm install --no-audit --no-fund
+          npm install @capacitor/core @capacitor/android --no-audit --no-fund
+          npm install -D @capacitor/cli --no-audit --no-fund
+          npm run build
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          perms = ['android.permission.RECORD_AUDIO','android.permission.MODIFY_AUDIO_SETTINGS','android.permission.READ_MEDIA_VIDEO','android.permission.READ_MEDIA_IMAGES','android.permission.CAMERA']
+          add = ''.join(f'<uses-permission android:name="{x}" />\n    ' for x in perms if x not in s)
+          if add:
+              s = s.replace('</manifest>', add + '</manifest>')
+              p.write_text(s)
+          print(p.read_text())
+          PY
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/QA-Video-Editor.apk"
+          ls -lh "$GITHUB_WORKSPACE/QA-Video-Editor.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QA-Video-Editor-APK
+          path: QA-Video-Editor.apk
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-v1
+          name: QA Video Editor APK v1
+          body: Free debug APK built with GitHub Actions and Capacitor. Download QA-Video-Editor.apk below and install on Android (allow install unknown apps if prompted).
+          files: QA-Video-Editor.apk
